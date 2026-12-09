@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Micrófono de cabina</title>
+<style>
+:root{color-scheme:light dark}
+body{font:16px system-ui,sans-serif;max-width:360px;margin:auto;padding:20px}
+select,button,meter{width:100%;margin:8px 0;padding:8px;box-sizing:border-box}
+</style></head><body>
+<h2>Micrófono de cabina</h2>
+<select id="dev" aria-label="Micrófono"><option value="">Micrófono predeterminado</option></select>
+<button id="ok">Permitir y enviar al sistema</button>
+<meter id="niv" min="0" max="0.5" value="0"></meter>
+<p id="est">Pulsa el botón. No cierres esta ventana mientras transmites.</p>
+<script>
+var destino = decodeURIComponent(location.hash.slice(3)), st, ctx, proc;
+var valido = !!window.opener && /^https:\/\/[a-z0-9-]+\.googleusercontent\.com$/.test(destino);
+if (!valido) { ok.disabled = true; est.textContent = 'Abre esta ventana desde el botón «Activar micrófono» del sistema.'; }
+function cerrar() { if (st) st.getTracks().forEach(function (t) { t.stop(); }); if (ctx) ctx.close(); }
+function abrir() {
+  cerrar();
+  var a = { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 };
+  if (dev.value) a.deviceId = { exact: dev.value };
+  ctx = new AudioContext();
+  navigator.mediaDevices.getUserMedia({ audio: a }).then(function (s) {
+    st = s; proc = ctx.createScriptProcessor(4096, 1, 1);
+    proc.onaudioprocess = function (e) {
+      var x = e.inputBuffer.getChannelData(0), m = 0;
+      for (var i = 0; i < x.length; i++) m = Math.max(m, Math.abs(x[i]));
+      niv.value = m;
+      window.opener.postMessage({ tipo: 'mic', hz: ctx.sampleRate, x: new Float32Array(x) }, destino);
+    };
+    ctx.createMediaStreamSource(s).connect(proc); proc.connect(ctx.destination);
+    ctx.resume(); ok.hidden = true;
+    est.textContent = 'Enviando audio. Vuelve al sistema y deja esta ventana abierta.';
+    navigator.mediaDevices.enumerateDevices().then(function (ds) {
+      var sel = dev.value;
+      dev.length = 1;
+      ds.forEach(function (d) { if (d.kind === 'audioinput') dev.add(new Option(d.label, d.deviceId)); });
+      dev.value = sel;
+    });
+  }).catch(function (e) { ok.hidden = false; est.textContent = 'No se pudo abrir el micrófono (' + e.name + '). Revisa el permiso en el candado de la barra de direcciones.'; });
+}
+ok.onclick = abrir;
+dev.onchange = function () { if (st) abrir(); };
+</script></body></html>
